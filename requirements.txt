@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.7,<2.12
+torchvision
+lerobot[libero,smolvla,pi]==0.6.1
+tyro
