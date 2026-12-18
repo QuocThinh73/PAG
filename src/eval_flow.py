@@ -39,6 +39,49 @@ class BIDMethodConfig:
 
 
 @dataclasses.dataclass(frozen=True)
+class TEMethodConfig:
+    k: float = -0.015
+    num_queries: int = 8
+    # derived from k/num_queries; excluded from hash/eq so EvalConfig stays a valid jit static arg
+    ensemble_weights: jax.Array = dataclasses.field(init=False, compare=False)
+    ensemble_weights_cumsum: jax.Array = dataclasses.field(init=False, compare=False)
+
+    def __post_init__(self):
+        w = jnp.exp(self.k * jnp.arange(self.num_queries))
+        object.__setattr__(self, "ensemble_weights", w)
+        object.__setattr__(self, "ensemble_weights_cumsum", jnp.cumsum(w))
+
+
+@dataclasses.dataclass(frozen=True)
+class PAINTMethodConfig:
+    pass
+
+
+@dataclasses.dataclass(frozen=True)
+class FreeBARMethodConfig:
+    alpha: float = 10.0
+    max_guidance_weight: float = 5.0
+    exp_decay_rate: float = 3.0
+
+
+@dataclasses.dataclass(frozen=True)
+class PAGMethodConfig:
+    pass
+
+
+METHODS = {
+    "naive": NaiveMethodConfig(),
+    "realtime": RealtimeMethodConfig(),
+    "bid": BIDMethodConfig(),
+    "hard_masking": RealtimeMethodConfig(prefix_attention_schedule="zeros"),
+    "te": TEMethodConfig(),
+    "paint": PAINTMethodConfig(),
+    "freebar": FreeBARMethodConfig(),
+    "pag": PAGMethodConfig(),
+}
+
+
+@dataclasses.dataclass(frozen=True)
 class EvalConfig:
     step: int = -1
     weak_step: int | None = None
@@ -47,7 +90,15 @@ class EvalConfig:
 
     inference_delay: int = 0
     execute_horizon: int = 1
-    method: NaiveMethodConfig | RealtimeMethodConfig | BIDMethodConfig = NaiveMethodConfig()
+    method: (
+        NaiveMethodConfig
+        | RealtimeMethodConfig
+        | BIDMethodConfig
+        | TEMethodConfig
+        | PAINTMethodConfig
+        | FreeBARMethodConfig
+        | PAGMethodConfig
+    ) = NaiveMethodConfig()
 
     model: _model.ModelConfig = _model.ModelConfig()
 
@@ -75,7 +126,7 @@ def eval(
             next_obs, next_env_state, reward, done, info = env.step(key, env_state, action, env_params)
             return (rng, next_obs, next_env_state), (done, env_state, info)
 
-        rng, obs, env_state, action_chunk, n = carry
+        rng, obs, env_state, action_chunk, n, te_state = carry
         rng, key = jax.random.split(rng)
         if isinstance(config.method, NaiveMethodConfig):
             next_action_chunk = policy.action(key, obs, config.num_flow_steps)
@@ -113,6 +164,52 @@ def eval(
                 bid_k=config.method.bid_k,
                 bid_weak_policy=weak_policy if config.method.bid_k is not None else None,
             )
+        elif isinstance(config.method, TEMethodConfig):
+            # TE queries the policy every `execute_horizon` steps and slides its ensemble by that many actions per call
+            assert config.method.num_queries == policy.action_chunk_size, f"{config.method.num_queries=}"
+            next_action_chunk, *te_state = policy.te_action(
+                key,
+                obs,
+                config.num_flow_steps,
+                *te_state,
+                config.method.num_queries,
+                config.method.ensemble_weights,
+                config.method.ensemble_weights_cumsum,
+                config.execute_horizon,
+            )
+        elif isinstance(config.method, PAINTMethodConfig):
+            assert config.inference_delay <= policy.action_chunk_size, f"{config.inference_delay=}"
+            next_action_chunk = policy.paint_action(
+                key,
+                obs,
+                config.num_flow_steps,
+                action_chunk,
+                config.inference_delay,
+            )
+        elif isinstance(config.method, FreeBARMethodConfig):
+            next_action_chunk = policy.freebar_action(
+                key,
+                obs,
+                config.num_flow_steps,
+                action_chunk,
+                config.inference_delay,
+                config.execute_horizon,
+                config.method.alpha,
+                config.method.max_guidance_weight,
+                config.method.exp_decay_rate,
+            )
+        elif isinstance(config.method, PAGMethodConfig):
+            # the committed prefix must lie in the overlap with the previous chunk: d <= H - s
+            assert config.inference_delay <= policy.action_chunk_size - config.execute_horizon, (
+                f"{config.inference_delay=} {config.execute_horizon=}"
+            )
+            next_action_chunk = policy.pag_action(
+                key,
+                obs,
+                config.num_flow_steps,
+                action_chunk,
+                config.inference_delay,
+            )
         else:
             raise ValueError(f"Unknown method: {config.method}")
 
@@ -140,17 +237,20 @@ def eval(
         )
         # if config.inference_delay > 0:
         #     infos["match"] = jnp.mean(jnp.abs(fixed_prefix - action_chunk_to_execute))
-        return (rng, next_obs, next_env_state, next_action_chunk, next_n), (dones, env_states, infos)
+        return (rng, next_obs, next_env_state, next_action_chunk, next_n, tuple(te_state)), (dones, env_states, infos)
 
     rng, key = jax.random.split(rng)
     obs, env_state = env.reset_to_level(key, level, env_params)
     rng, key = jax.random.split(rng)
     action_chunk = policy.action(key, obs, config.num_flow_steps)  # [batch, horizon, action_dim]
     n = jnp.ones(action_chunk.shape[1], dtype=jnp.int32)
+    # TE state: ensemble, per-position prediction counts, first-call flag
+    te_num_queries = config.method.num_queries if isinstance(config.method, TEMethodConfig) else 1
+    te_state = (jnp.zeros_like(action_chunk), jnp.ones((te_num_queries, 1), dtype=jnp.int32), jnp.array(True))
     scan_length = math.ceil(env_params.max_timesteps / config.execute_horizon)
     _, (dones, env_states, infos) = jax.lax.scan(
         execute_chunk,
-        (rng, obs, env_state, action_chunk, n),
+        (rng, obs, env_state, action_chunk, n, te_state),
         None,
         length=scan_length,
     )
@@ -187,7 +287,12 @@ def main(
     ),
     seed: int = 0,
     output_dir: str | None = "eval_output",
+    # the methods and delays of Figure 4; any key of METHODS can be added
+    methods: Sequence[str] = ("naive", "te", "realtime", "paint", "freebar", "pag"),
+    delays: Sequence[int] = (1, 2, 3, 4),
 ):
+    if not set(methods) <= METHODS.keys():
+        raise ValueError(f"Choose methods from {tuple(METHODS)}")
     static_env_params = kenv_state.StaticEnvParams(**train_expert.LARGE_ENV_PARAMS, frame_skip=train_expert.FRAME_SKIP)
     env_params = kenv_state.EnvParams()
     levels = train_expert.load_levels(level_paths, static_env_params, env_params)
@@ -223,10 +328,7 @@ def main(
     pspec = jax.sharding.PartitionSpec("x")
     sharding = jax.sharding.NamedSharding(mesh, pspec)
 
-    @functools.partial(jax.jit, static_argnums=(0,), in_shardings=sharding, out_shardings=sharding)
-    @functools.partial(shard_map.shard_map, mesh=mesh, in_specs=(None, pspec, pspec, pspec, pspec), out_specs=pspec)
-    @functools.partial(jax.vmap, in_axes=(None, 0, 0, 0, 0))
-    def _eval(config: EvalConfig, rng: jax.Array, level: kenv_state.EnvState, state_dict, weak_state_dict):
+    def _eval_level(config: EvalConfig, rng: jax.Array, level: kenv_state.EnvState, state_dict, weak_state_dict):
         policy = _model.FlowPolicy(
             obs_dim=obs_dim,
             action_dim=action_dim,
@@ -245,64 +347,34 @@ def main(
         eval_info, _ = eval(config, env, rng, level, policy, env_params, static_env_params, weak_policy)
         return eval_info
 
+    # levels are evaluated one at a time on each device (lax.map instead of vmap) to bound memory
+    @functools.partial(jax.jit, static_argnums=(0,), in_shardings=sharding, out_shardings=sharding)
+    @functools.partial(
+        shard_map.shard_map, mesh=mesh, in_specs=(None, pspec, pspec, pspec, pspec), out_specs=pspec, check_rep=False
+    )
+    def _eval(config: EvalConfig, rng: jax.Array, level: kenv_state.EnvState, state_dict, weak_state_dict):
+        return jax.lax.map(lambda args: _eval_level(config, *args), (rng, level, state_dict, weak_state_dict))
+
     rngs = jax.random.split(jax.random.key(seed), len(level_paths))
     results = collections.defaultdict(list)
-    for inference_delay in [0, 1, 2, 3, 4]:
+    for inference_delay in delays:
         for execute_horizon in range(max(1, inference_delay), 8 - inference_delay + 1):
             print(f"{inference_delay=} {execute_horizon=}")
-            c = dataclasses.replace(
-                config, inference_delay=inference_delay, execute_horizon=execute_horizon, method=NaiveMethodConfig()
-            )
-            out = jax.device_get(_eval(c, rngs, levels, state_dicts, weak_state_dicts))
-            for i in range(len(level_paths)):
-                for k, v in out.items():
-                    results[k].append(v[i])
-                results["delay"].append(inference_delay)
-                results["method"].append("naive")
-                results["level"].append(level_paths[i])
-                results["execute_horizon"].append(execute_horizon)
-
-            c = dataclasses.replace(
-                config, inference_delay=inference_delay, execute_horizon=execute_horizon, method=RealtimeMethodConfig()
-            )
-            out = jax.device_get(_eval(c, rngs, levels, state_dicts, weak_state_dicts))
-            for i in range(len(level_paths)):
-                for k, v in out.items():
-                    results[k].append(v[i])
-                results["delay"].append(inference_delay)
-                results["method"].append("realtime")
-                results["level"].append(level_paths[i])
-                results["execute_horizon"].append(execute_horizon)
-
-            c = dataclasses.replace(
-                config, inference_delay=inference_delay, execute_horizon=execute_horizon, method=BIDMethodConfig()
-            )
-            out = jax.device_get(_eval(c, rngs, levels, state_dicts, weak_state_dicts))
-            for i in range(len(level_paths)):
-                for k, v in out.items():
-                    results[k].append(v[i])
-                results["delay"].append(inference_delay)
-                results["method"].append("bid")
-                results["level"].append(level_paths[i])
-                results["execute_horizon"].append(execute_horizon)
-
-            c = dataclasses.replace(
-                config,
-                inference_delay=inference_delay,
-                execute_horizon=execute_horizon,
-                method=RealtimeMethodConfig(prefix_attention_schedule="zeros"),
-            )
-            out = jax.device_get(_eval(c, rngs, levels, state_dicts, weak_state_dicts))
-            for i in range(len(level_paths)):
-                for k, v in out.items():
-                    results[k].append(v[i])
-                results["delay"].append(inference_delay)
-                results["method"].append("hard_masking")
-                results["level"].append(level_paths[i])
-                results["execute_horizon"].append(execute_horizon)
-    pathlib.Path(output_dir).mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(results)
-    df.to_csv(pathlib.Path(output_dir) / "results.csv", index=False)
+            for name in methods:
+                c = dataclasses.replace(
+                    config, inference_delay=inference_delay, execute_horizon=execute_horizon, method=METHODS[name]
+                )
+                out = jax.device_get(_eval(c, rngs, levels, state_dicts, weak_state_dicts))
+                for i in range(len(level_paths)):
+                    for k, v in out.items():
+                        results[k].append(v[i])
+                    results["delay"].append(inference_delay)
+                    results["method"].append(name)
+                    results["level"].append(level_paths[i])
+                    results["execute_horizon"].append(execute_horizon)
+            # rewrite after every (delay, horizon) configuration so a crash keeps the finished ones
+            pathlib.Path(output_dir).mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(results).to_csv(pathlib.Path(output_dir) / "results.csv", index=False)
 
 
 if __name__ == "__main__":

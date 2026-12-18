@@ -287,3 +287,223 @@ class FlowPolicy(nnx.Module):
         loss = jnp.square(pred - u_t)
         loss_mask = jnp.logical_not(mask)[:, :, None]
         return jnp.sum(loss * loss_mask) / (jnp.sum(loss_mask) + 1e-8)
+
+    def paint_action(
+        self,
+        rng: jax.Array,
+        obs: jax.Array,
+        num_steps: int,
+        prev_action_chunk: jax.Array,   # [B, H, action_dim]
+        inference_delay: int,
+    ) -> jax.Array:
+        """PAINT with backward Euler inversion and two forward passes."""
+        dt = 1.0 / num_steps
+
+        prefix_mask = (
+            jnp.arange(self.action_chunk_size)[None, :, None] < inference_delay
+        )  # [1, H, 1]
+
+        def forward_scan(x_0_init):
+            def step(carry, _):
+                x_t, time = carry
+                v_t = self(obs, x_t, time)
+                return (x_t + dt * v_t, time + dt), None
+            (x_1, _), _ = jax.lax.scan(step, (x_0_init, 0.0), length=num_steps)
+            return x_1
+
+        rng, rng_free = jax.random.split(rng)
+        x_0_free  = jax.random.normal(
+            rng_free, shape=(obs.shape[0], self.action_chunk_size, self.action_dim)
+        )
+        x_1_naive  = forward_scan(x_0_free)
+        x_1_target = jnp.where(prefix_mask, prev_action_chunk, x_1_naive)
+
+        x_0_star = self._invert_euler(obs, x_1_target, num_steps)
+        x_0_repaint = jnp.where(prefix_mask, x_0_star, x_0_free)
+        x_1_final   = forward_scan(x_0_repaint)
+
+        assert x_1_final.shape == (obs.shape[0], self.action_chunk_size, self.action_dim)
+        return x_1_final
+
+    def _invert_euler(
+        self,
+        obs: jax.Array,
+        x_1_target: jax.Array,
+        num_steps: int,
+    ) -> jax.Array:
+        """Invert the action trajectory with backward Euler steps."""
+        dt = 1.0 / num_steps
+
+        def backward_step(carry, _):
+            x_t, time = carry
+            v_t = self(obs, x_t, time)
+            return (x_t - dt * v_t, time - dt), None
+
+        (x_0_star, _), _ = jax.lax.scan(
+            backward_step, (x_1_target, 1.0 - dt), length=num_steps
+        )
+        return x_0_star
+
+    def te_action(
+        self,
+        rng: jax.Array,
+        obs: jax.Array,
+        num_steps: int,
+        te_ensemble: jax.Array,          # [B, H, action_dim]  — from carry
+        te_counts: jax.Array,            # [num_queries, 1]    — from carry
+        te_is_init: jax.Array,           # scalar bool          — from carry
+        num_queries: int,
+        ensemble_weights: jax.Array,     # [num_queries]
+        ensemble_weights_cumsum: jax.Array,  # [num_queries]
+        execute_horizon: int,            # actions executed between calls
+    ):
+        """
+        Temporal Ensembling (TE) — stateless JAX-scan-compatible version.
+
+        Implements the exponential weighting scheme of Zhao et al. [2023]:
+            w_i = exp(-m * i),   where i is the age of the prediction
+
+        State is passed through the scan carry rather than stored on self,
+        so jax.lax.cond can branch correctly at runtime.
+
+        Returns
+        -------
+        action_chunk   : [B, H, action_dim]  ensemble output (full chunk)
+        te_ensemble    : [B, H, action_dim]  updated ensemble for next carry
+        te_counts      : [num_queries, 1]    updated counts for next carry
+        te_is_init     : scalar bool         always False after first call
+        """
+        x_1 = self.action(rng, obs, num_steps)
+        B = x_1.shape[0]
+
+        # ── INIT: first call — no prior ensemble to blend with ────────────────
+        def init_branch(_):
+            new_ensemble = x_1                                         # [B, H, D]
+            new_counts   = jnp.ones((num_queries, 1), dtype=jnp.int32)
+            return new_ensemble, new_counts
+
+        # ── UPDATE: blend new chunk with existing ensemble ────────────────────
+        # Positions with a prior prediction: weighted average between old and new prediction
+        # Positions no earlier chunk reached (count 0, the last execute_horizon): take the newest prediction
+        def update_branch(_):
+            counts = te_counts                                         # [H, 1] (assumes num_queries == H)
+
+            w_prev = ensemble_weights_cumsum[counts - 1]               # [H, 1]
+            w_new  = ensemble_weights[counts]                          # [H, 1]
+            w_sum  = ensemble_weights_cumsum[counts]                   # [H, 1]
+
+            new_ensemble = jnp.where(
+                counts > 0,
+                (te_ensemble * w_prev + x_1 * w_new) / w_sum,
+                x_1,
+            )                                                          # [B, H, D]
+
+            new_counts = jnp.clip(counts + 1, a_max=num_queries)       # [num_queries, 1]
+
+            return new_ensemble, new_counts
+
+        # ── runtime branch via jax.lax.cond ──────────────────────────────────
+        new_ensemble, new_counts = jax.lax.cond(
+            te_is_init,
+            init_branch,
+            update_branch,
+            None,
+        )
+
+        # ── slide: remove execute_horizon actions, pad end with zeros ────────
+        # eval_flow.py will further slice [inference_delay:execute_horizon]
+        # from the returned chunk; we slide the internal buffer here to align
+        # the ensemble window with the next execute_chunk call.
+        next_ensemble = jnp.concatenate([
+            new_ensemble[:, execute_horizon:, :],
+            jnp.zeros((B, execute_horizon, self.action_dim), dtype=new_ensemble.dtype),
+        ], axis=1)                                                     # [B, H, D]
+
+        next_counts = jnp.concatenate([
+            new_counts[execute_horizon:],                              # drop executed
+            jnp.zeros((execute_horizon, 1), dtype=new_counts.dtype),   # new slots: no prediction yet
+        ], axis=0)                                                     # [num_queries, 1]
+
+        return new_ensemble, next_ensemble, next_counts, jnp.array(False)
+
+    def freebar_action(
+        self,
+        rng: jax.Array,
+        obs: jax.Array,
+        num_steps: int,
+        prev_action_chunk: jax.Array,
+        inference_delay: int,
+        execute_horizon: int,
+        alpha: float = 10.0,
+        max_guidance_weight: float = 5.0,
+        exp_decay_rate: float = 3.0,
+    ) -> jax.Array:
+        """FreeBAR with the validity mask, weighted barrier and remaining flow time."""
+        h = self.action_chunk_size
+        dt = 1.0 / num_steps
+        d = inference_delay
+        execute_horizon = jnp.minimum(execute_horizon, h)
+
+        indices = jnp.arange(h, dtype=jnp.float32)
+        safe_span = jnp.maximum(execute_horizon - d, 1.0)
+        normalized_pos = (indices - d + 1.0) / safe_span
+        middle_weights = jnp.exp(-exp_decay_rate * normalized_pos)
+        is_prefix = indices < d
+        is_middle = (indices >= d) & (indices < execute_horizon)
+        weights = jnp.where(is_prefix, 1.0, jnp.where(is_middle, middle_weights, 0.0))
+        weights = weights * (indices < h - execute_horizon)
+
+        def step(carry, _):
+            x_t, time = carry
+
+            @functools.partial(jax.vmap, in_axes=(0, 0, 0, None))
+            def freebar_velocity(obs_i, x_t_i, target_i, t):
+                v_theta = self(obs_i[None], x_t_i[None], t)[0]
+                x_1_pred = x_t_i + v_theta * (1.0 - t)
+                error = x_1_pred - target_i
+
+                weighted_error = weights[:, None] * error
+                h_val = -0.5 * jnp.sum(weights[:, None] * error**2)
+                g = -weighted_error
+
+                tau = 1.0 - t
+                b = (-alpha * h_val) / tau
+                g_dot_v = jnp.sum(g * v_theta)
+                g_norm_sq = jnp.sum(g**2) + 1e-8
+                lambda_cbf = jnp.clip(
+                    jnp.maximum(0.0, b - g_dot_v) / g_norm_sq,
+                    max=max_guidance_weight,
+                )
+                return v_theta + lambda_cbf * g
+
+            v_t = freebar_velocity(obs, x_t, prev_action_chunk, time)
+            return (x_t + dt * v_t, time + dt), None
+
+        noise = jax.random.normal(rng, shape=(obs.shape[0], h, self.action_dim))
+        (x_1, _), _ = jax.lax.scan(step, (noise, 0.0), length=num_steps)
+        assert x_1.shape == (obs.shape[0], h, self.action_dim), x_1.shape
+        return x_1
+
+    def pag_action(
+        self,
+        rng: jax.Array,
+        obs: jax.Array,
+        num_steps: int,
+        prev_action_chunk: jax.Array,  # aligned reference Y: [batch, horizon, action_dim]
+        inference_delay: int,
+    ) -> jax.Array:
+        """Prefix Action Guidance (PAG)"""
+        # committed-prefix mask M: M_j = 1 iff j < d
+        mask = (jnp.arange(self.action_chunk_size) < inference_delay).astype(jnp.float32)[None, :, None]
+
+        def step(x_t, i):
+            t, t_next = i / num_steps, (i + 1) / num_steps
+            v_t = self(obs, x_t, t)
+            x_1_hat = x_t + (1 - t) * v_t  # action endpoint
+            x_1_tilde = mask * prev_action_chunk + (1 - mask) * x_1_hat  # projection onto the committed prefix
+            return x_1_tilde - (1 - t_next) * v_t, None
+
+        noise = jax.random.normal(rng, shape=(obs.shape[0], self.action_chunk_size, self.action_dim))
+        x_1, _ = jax.lax.scan(step, noise, jnp.arange(num_steps))
+        assert x_1.shape == (obs.shape[0], self.action_chunk_size, self.action_dim), x_1.shape
+        return x_1
