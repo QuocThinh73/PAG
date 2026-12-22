@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  
+  <!-- Primary Meta Tags -->
+  <meta name="title" content="Prefix Action Guidance for Training-Free Asynchronous Action Chunking">
+  <meta name="description" content="PAG is a training-free sampler for asynchronous action chunking. The new chunk matches the committed actions exactly, and the remaining actions adapt to the latest observation.">
+  <meta name="keywords" content="asynchronous action chunking, real-time chunking, flow matching, vision-language-action models, robot learning, training-free guidance">
+  <meta name="robots" content="index, follow">
+  <meta name="language" content="English">
+
+  <!-- Open Graph / Facebook -->
+  <!-- TODO: add og:url and og:image (absolute URLs) once the page is public -->
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Prefix Action Guidance for Training-Free Asynchronous Action Chunking">
+  <meta property="og:description" content="PAG is a training-free sampler for asynchronous action chunking. The new chunk matches the committed actions exactly, and the remaining actions adapt to the latest observation.">
+
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Prefix Action Guidance for Training-Free Asynchronous Action Chunking">
+  <meta name="twitter:description" content="PAG is a training-free sampler for asynchronous action chunking. The new chunk matches the committed actions exactly, and the remaining actions adapt to the latest observation.">
+
+  <!-- Academic/Research Specific -->
+  <!-- TODO: add citation_author, citation_publication_date and citation_pdf_url after review -->
+  <meta name="citation_title" content="Prefix Action Guidance for Training-Free Asynchronous Action Chunking">
+
+  <!-- Additional SEO -->
+  <meta name="theme-color" content="#2563eb">
+  <meta name="msapplication-TileColor" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  
+  <!-- Preconnect for performance -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://ajax.googleapis.com">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+
+
+  <title>Prefix Action Guidance for Training-Free Asynchronous Action Chunking</title>
+  
+  <!-- Favicon and App Icons -->
+  <link rel="icon" type="image/x-icon" href="static/images/favicon.ico">
+  <link rel="apple-touch-icon" href="static/images/favicon.ico">
+  
+  <!-- Critical CSS - Load synchronously -->
+  <link rel="stylesheet" href="static/css/bulma.min.css">
+  <link rel="stylesheet" href="static/css/index.css">
+  <link rel="stylesheet" href="static/css/motivation.css">
+  
+  <!-- Non-critical CSS - Load asynchronously -->
+  <link rel="preload" href="static/css/bulma-carousel.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <link rel="preload" href="static/css/bulma-slider.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <link rel="preload" href="static/css/fontawesome.all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  <link rel="preload" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+  
+  <!-- Fallback for browsers that don't support preload -->
+  <noscript>
+    <link rel="stylesheet" href="static/css/bulma-carousel.min.css">
+    <link rel="stylesheet" href="static/css/bulma-slider.min.css">
+    <link rel="stylesheet" href="static/css/fontawesome.all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/jpswalsh/academicons@1/css/academicons.min.css">
+  </noscript>
+  
+  <!-- Fonts - Optimized loading -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Defer non-critical JavaScript -->
+  <script defer src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+  <script defer src="static/js/fontawesome.all.min.js"></script>
+  <script defer src="static/js/bulma-carousel.min.js"></script>
+  <script defer src="static/js/bulma-slider.min.js"></script>
+  <script defer src="static/js/index.js"></script>
+  <script defer src="static/js/motivation.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+
+
+  <!-- Scroll to Top Button -->
+  <button class="scroll-to-top" onclick="scrollToTop()" title="Scroll to top" aria-label="Scroll to top">
+    <i class="fas fa-chevron-up"></i>
+  </button>
+
+  <main id="main-content">
+  <section class="hero">
+    <div class="hero-body">
+      <div class="container is-max-desktop">
+        <div class="columns is-centered">
+          <div class="column has-text-centered">
+            <h1 class="title is-1 publication-title">Prefix Action Guidance for Training-Free Asynchronous Action Chunking</h1>
+            <div class="is-size-5 publication-authors">
+              <!-- TODO: Replace with the authors and their links after review -->
+              <span class="author-block">Anonymous Authors</span>
+            </div>
+
+            <div class="column has-text-centered">
+              <!-- TODO: Add the links and remove disabled once they are public -->
+              <div class="publication-links">
+                <span class="link-block">
+                  <a class="external-link button is-normal is-rounded is-dark" disabled title="Coming soon">
+                    <span class="icon"><i class="fas fa-file-pdf"></i></span>
+                    <span>Paper</span>
+                  </a>
+                </span>
+                <span class="link-block">
+                  <a class="external-link button is-normal is-rounded is-dark" disabled title="Coming soon">
+                    <span class="icon"><i class="fab fa-github"></i></span>
+                    <span>Code</span>
+                  </a>
+                </span>
+                <span class="link-block">
+                  <a class="external-link button is-normal is-rounded is-dark" disabled title="Coming soon">
+                    <span class="icon"><i class="ai ai-arxiv"></i></span>
+                    <span>arXiv</span>
+                  </a>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+<!-- Teaser -->
+<section class="hero teaser">
+  <div class="container is-max-desktop">
+    <div class="hero-body">
+      <figure class="image" style="max-width: 640px; margin: 0 auto;">
+        <img src="static/images/teaser.png"
+          alt="Success rate against per-chunk latency on LIBERO. PAG has the highest success rate at the same latency as naive sampling, while RTC and PAINT need more than twice the latency.">
+      </figure>
+      <h2 class="subtitle has-text-centered" style="margin-top: 1rem;">
+        Success&ndash;latency trade-off on LIBERO, averaged across SmolVLA and &pi;<sub>0.5</sub>.
+        PAG reaches the highest success rate at the latency of naive sampling.
+      </h2>
+    </div>
+  </div>
+</section>
+<!-- End teaser -->
+
+<!-- Paper abstract -->
+<section class="section hero is-light">
+  <div class="container is-max-desktop">
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Abstract</h2>
+        <div class="content has-text-justified">
+          <p>
+            Asynchronous execution enables real-time robot control for vision-language-action (VLA) models by generating the next action chunk while the current one is being executed. Due to inference delays, however, the robot executes several committed actions from the current chunk until the new chunk arrives, causing action discontinuity at the handoff. Existing approaches address this by steering the flow policy towards these committed actions via velocity guidance or flow inversion, but they introduce expensive computation overhead and bias the revisable continuation toward outdated plans. We introduce <b>P</b>refix <b>A</b>ction <b>G</b>uidance (PAG), a new training-free sampling method that incorporates committed-action information directly into the prefix as a guidance to update the next state during flow sampling. Crucially, PAG ensures the prefix of the chunk matches the committed actions exactly while the suffix freely adapts to new observation. Across comprehensive experiments of 16 delayed Kinetix configurations and two VLA backbones on LIBERO, PAG achieves higher task success rate with lower inference latency than state-of-the-art baselines.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- End paper abstract -->
+
+<!-- Motivation -->
+<section class="section">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered">Motivation</h2>
+    <div id="motivation"></div>
+    <div class="content has-text-justified" style="margin-top: 1.5rem;">
+      <p>
+        While the next chunk is being generated, the robot keeps executing the first <i>d</i> actions of the current chunk, so these committed actions are fixed before sampling begins.
+        (a) Naive asynchronous inference ignores them and causes an action discontinuity at the handoff.
+        (b) Guidance on the revisable actions, as in prior work, anchors the new chunk to an outdated plan, so the actions fail to reach the new target.
+        (c) PAG conditions flow sampling only on the committed actions and leaves the revisable actions free to adapt to the new observation.
+      </p>
+    </div>
+  </div>
+</section>
+<!-- End motivation -->
+
+<!-- Method -->
+<section class="section hero is-light">
+  <div class="container is-max-desktop">
+    <h2 class="title is-3 has-text-centered">Method</h2>
+    <div class="content has-text-justified">
+      <p>
+        Flow sampling starts from noise \(x_0 \sim \mathcal{N}(0, I)\) and takes \(N\) uniform steps.
+        At flow time \(t\), the predicted velocity \(v_t = v_\theta(o, x_t, t)\) implies the action endpoint \(\hat{x}_{1|t} = x_t + (1 - t)\, v_t\).
+        Let \(Y\) be the previous chunk aligned to the new one, and \(M\) the committed-prefix mask (\(M_j = 1\) for \(j &lt; d\)).
+        At every step, PAG does two things:
+      </p>
+      <ol>
+        <li>
+          <b>Action endpoint projection.</b> Replace the committed prefix of the endpoint with the committed actions:
+          \(\tilde{x}_{1|t} = M \odot Y + (1 - M) \odot \hat{x}_{1|t}\).
+        </li>
+        <li>
+          <b>State reconstruction.</b> Shift the noise endpoint by the same amount, \(\tilde{x}_{0|t} = \tilde{x}_{1|t} - v_t\), so the velocity is unchanged.
+          Then interpolate at the next flow time: \(x_{t'} = (1 - t')\, \tilde{x}_{0|t} + t' \tilde{x}_{1|t} = \tilde{x}_{1|t} - (1 - t')\, v_t\).
+        </li>
+      </ol>
+    </div>
+
+    <figure class="image" style="max-width: 640px; margin: 1.5rem auto 0;">
+      <img src="static/images/method.png" loading="lazy"
+        alt="One PAG sampling step. For a committed action, the action endpoint moves to the committed action Y and the noise endpoint moves by the same amount, so the next state lies on a shifted line with the same velocity. For a revisable action, the step is the standard Euler step.">
+    </figure>
+    <p class="has-text-centered has-text-grey" style="max-width: 640px; margin: 0.75rem auto 0;">
+      One sampling step of PAG on a committed action (\(j &lt; d\), top) and a revisable action (\(j \geq d\), bottom).
+      On committed coordinates, the step keeps the velocity \(v_t\) and shifts the interpolation.
+      On revisable coordinates, both endpoints are unchanged, which gives the standard Euler step.
+    </p>
+
+    <div class="columns" style="margin-top: 1.5rem;">
+      <div class="column">
+        <div class="box content">
+          <p><b>Algorithm 1</b> Prefix Action Guidance (PAG)</p>
+          <p><b>Require:</b> observation \(o\), aligned reference \(Y\), committed-prefix mask \(M\), flow policy \(v_\theta\), sampling steps \(N\)</p>
+          <ol>
+            <li>Sample \(x_0 \sim \mathcal{N}(0, I)\)</li>
+            <li><b>for</b> \(i = 0, \dots, N - 1\) <b>do</b></li>
+            <li style="padding-left: 1.5em;">\(t \leftarrow i / N,\ t' \leftarrow (i + 1) / N\)</li>
+            <li style="padding-left: 1.5em;">\(v_t \leftarrow v_\theta(o, x_t, t)\)</li>
+            <li style="padding-left: 1.5em;">\(\hat{x}_{1|t} \leftarrow x_t + (1 - t)\, v_t\)</li>
+            <li style="padding-left: 1.5em;">\(\tilde{x}_{1|t} \leftarrow M \odot Y + (1 - M) \odot \hat{x}_{1|t}\)</li>
+            <li style="padding-left: 1.5em;">\(x_{t'} \leftarrow \tilde{x}_{1|t} - (1 - t')\, v_t\)</li>
+            <li><b>end for</b></li>
+            <li><b>return</b> \(x_1\)</li>
+          </ol>
+        </div>
+      </div>
+      <div class="column">
+        <div class="content has-text-justified">
+          <ul>
+            <li><b>Exact prefix consistency.</b> At the last step (\(t' = 1\)), the chunk \(A = x_1\) satisfies \(M \odot A = M \odot Y\).</li>
+            <li><b>No extra cost.</b> One policy evaluation per step, as in Euler sampling. No backpropagation, flow inversion, or guidance-strength tuning.</li>
+            <li><b>Free suffix.</b> Revisable actions follow the standard Euler update. They still see the committed actions through attention in later policy evaluations.</li>
+            <li><b>Drop-in.</b> Without committed actions (\(M = 0\)), the update reduces exactly to Euler sampling.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- End method -->
+
+
+
+
+
+<!--BibTex citation -->
+  <section class="section" id="BibTeX">
+    <div class="container is-max-desktop content">
+      <div class="bibtex-header">
+        <h2 class="title">BibTeX</h2>
+        <button class="copy-bibtex-btn" onclick="copyBibTeX()" title="Copy BibTeX to clipboard">
+          <i class="fas fa-copy"></i>
+          <span class="copy-text">Copy</span>
+        </button>
+      </div>
+      <!-- TODO: Replace with the final citation after review -->
+      <pre id="bibtex-code"><code>@article{pag,
+  title={Prefix Action Guidance for Training-Free Asynchronous Action Chunking},
+  author={Anonymous Authors}
+}</code></pre>
+    </div>
+</section>
+<!--End BibTex citation -->
+  </main>
+
+
+  <footer class="footer">
+  <div class="container">
+    <div class="columns is-centered">
+      <div class="column is-8">
+        <div class="content">
+
+          <p>
+            This page was built using the <a href="https://github.com/eliahuhorwitz/Academic-project-page-template" target="_blank">Academic Project Page Template</a> which was adopted from the <a href="https://nerfies.github.io" target="_blank">Nerfies</a> project page.
+            You are free to borrow the source code of this website, we just ask that you link back to this page in the footer. <br> This website is licensed under a <a rel="license"  href="http://creativecommons.org/licenses/by-sa/4.0/" target="_blank">Creative
+            Commons Attribution-ShareAlike 4.0 International License</a>.
+          </p>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+
+  </body>
+  </html>

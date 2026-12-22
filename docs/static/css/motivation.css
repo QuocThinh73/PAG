@@ -1,0 +1,63 @@
+.motivation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem 1.2rem;
+  font-size: 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.motivation-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.motivation-panels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 768px) {
+  .motivation-panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+.motivation-panel svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+}
+
+.motivation-title {
+  text-align: center;
+  font-size: 0.9rem;
+  margin-top: 0.35rem;
+}
+
+.motivation-caption {
+  text-align: center;
+  min-height: 5em;
+  margin: 0.75rem auto 0.5rem;
+  max-width: 48rem;
+  color: #495057;
+}
+
+.motivation-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.motivation-counter {
+  font-size: 0.85rem;
+  color: #868e96;
+  min-width: 5.5em;
+  text-align: center;
+}
