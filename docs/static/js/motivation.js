@@ -294,7 +294,7 @@
   function goTo(s, animate) {
     step = s;
     caption.innerHTML = CAPTIONS[s];
-    counter.textContent = `Step ${s} / ${last}`;
+    counter.textContent = `${s} / ${last}`;
     back.disabled = s === 0;
     next.textContent = s === last ? "Restart" : "Next";
     cancelAnimationFrame(frame);
