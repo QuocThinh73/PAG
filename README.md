@@ -14,13 +14,13 @@ The code for each benchmark is on its own branch. Switch to the one you want to 
 For Kinetix:
 
 ```bash
-git switch kinetix
+git switch sim/kinetix
 ```
 
 For LIBERO:
 
 ```bash
-git switch libero
+git switch sim/libero
 ```
 
 <!-- TODO: Restore this section with the final citation after review.
